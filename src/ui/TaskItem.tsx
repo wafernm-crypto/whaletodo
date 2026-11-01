@@ -6,12 +6,26 @@ import { formatRelative } from './format';
 import { useToast } from './Toast';
 import { IconArrowDown, IconArrowUp, IconPencil, IconSliders, IconTrash } from './icons';
 
+export interface TaskDnd {
+  draggingId: string | null;
+  dropEdge: 'before' | 'after' | null;
+  onStart: (id: string) => void;
+  onOver: (id: string, edge: 'before' | 'after') => void;
+  onDrop: (id: string) => void;
+  onEnd: () => void;
+}
+
 interface Props {
   task: Task;
   group: Group;
   isFirst: boolean;
   isLast: boolean;
+  editing: boolean;
+  onEditStart: () => void;
+  onEditEnd: () => void;
   onOpenSettings: (taskId: string) => void;
+  onRequestMenu: (task: Task, x: number, y: number) => void;
+  dnd: TaskDnd;
 }
 
 const STATUS_TEXT: Record<Task['status'], string> = {
@@ -20,10 +34,20 @@ const STATUS_TEXT: Record<Task['status'], string> = {
   done: '已完成',
 };
 
-export function TaskItem({ task, group, isFirst, isLast, onOpenSettings }: Props) {
+export function TaskItem({
+  task,
+  group,
+  isFirst,
+  isLast,
+  editing,
+  onEditStart,
+  onEditEnd,
+  onOpenSettings,
+  onRequestMenu,
+  dnd,
+}: Props) {
   const { data, dispatch } = useStore();
   const toast = useToast();
-  const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(task.title);
   const [draftNote, setDraftNote] = useState(task.note);
   const [confirming, setConfirming] = useState(false);
@@ -45,12 +69,12 @@ export function TaskItem({ task, group, isFirst, isLast, onOpenSettings }: Props
 
   const save = () => {
     dispatch({ type: 'updateTask', id: task.id, patch: { title: draftTitle, note: draftNote } });
-    setEditing(false);
+    onEditEnd();
   };
 
   const cancel = () => {
-    setEditing(false);
     setConfirming(false);
+    onEditEnd();
   };
 
   const rule = resolveTaskRule(task, group);
@@ -94,8 +118,37 @@ export function TaskItem({ task, group, isFirst, isLast, onOpenSettings }: Props
     }
   };
 
+  const isDragging = dnd.draggingId === task.id;
+  const dropClass = dnd.dropEdge && dnd.draggingId && !isDragging ? ` is-drop-${dnd.dropEdge}` : '';
+
   return (
-    <li className={`task task--${task.status}`} data-editing={editing || undefined}>
+    <li
+      className={`task task--${task.status}${isDragging ? ' is-dragging' : ''}${dropClass}`}
+      data-editing={editing || undefined}
+      draggable={!editing}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', task.id);
+        dnd.onStart(task.id);
+      }}
+      onDragOver={(event) => {
+        if (!dnd.draggingId || dnd.draggingId === task.id) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        const rect = event.currentTarget.getBoundingClientRect();
+        const edge = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+        dnd.onOver(task.id, edge);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        dnd.onDrop(task.id);
+      }}
+      onDragEnd={dnd.onEnd}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onRequestMenu(task, event.clientX, event.clientY);
+      }}
+    >
       <button
         type="button"
         className="task__check"
@@ -155,7 +208,7 @@ export function TaskItem({ task, group, isFirst, isLast, onOpenSettings }: Props
               >
                 {STATUS_TEXT[task.status]}
               </button>
-              <p className="task__title" onDoubleClick={() => setEditing(true)} title="双击编辑">
+              <p className="task__title" onDoubleClick={onEditStart} title="双击编辑">
                 {task.title}
               </p>
             </div>
@@ -195,7 +248,7 @@ export function TaskItem({ task, group, isFirst, isLast, onOpenSettings }: Props
             className="icon-btn"
             title="编辑标题"
             aria-label="编辑标题"
-            onClick={() => setEditing(true)}
+            onClick={onEditStart}
           >
             <IconPencil />
           </button>

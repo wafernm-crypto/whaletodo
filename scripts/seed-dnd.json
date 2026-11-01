@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 2,
+  "groups": [
+    {
+      "id": "g-work",
+      "name": "工作",
+      "color": "#3D7EA6",
+      "createdAt": "2026-10-26T08:00:00.000Z",
+      "order": 0,
+      "rule": { "autoInactiveDays": null, "countFrom": "created", "maxActive": 3 }
+    },
+    {
+      "id": "g-life",
+      "name": "生活",
+      "color": "#2E9E86",
+      "createdAt": "2026-10-26T08:00:00.000Z",
+      "order": 1,
+      "rule": { "autoInactiveDays": null, "countFrom": "activated", "maxActive": null }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "t1",
+      "groupId": "g-work",
+      "title": "第一件事（拖我）",
+      "note": "用来验证拖拽排序",
+      "status": "active",
+      "createdAt": "2026-11-01T02:00:00.000Z",
+      "activatedAt": "2026-11-01T02:00:00.000Z",
+      "statusChangedAt": "2026-11-01T02:00:00.000Z",
+      "completedAt": null,
+      "restartedAt": null,
+      "rule": null,
+      "order": 0,
+      "updatedAt": "2026-11-01T02:00:00.000Z"
+    },
+    {
+      "id": "t2",
+      "groupId": "g-work",
+      "title": "第二件事",
+      "note": "",
+      "status": "active",
+      "createdAt": "2026-11-01T02:10:00.000Z",
+      "activatedAt": "2026-11-01T02:10:00.000Z",
+      "statusChangedAt": "2026-11-01T02:10:00.000Z",
+      "completedAt": null,
+      "restartedAt": null,
+      "rule": null,
+      "order": 1,
+      "updatedAt": "2026-11-01T02:10:00.000Z"
+    },
+    {
+      "id": "t3",
+      "groupId": "g-work",
+      "title": "第三件事",
+      "note": "",
+      "status": "active",
+      "createdAt": "2026-11-01T02:20:00.000Z",
+      "activatedAt": "2026-11-01T02:20:00.000Z",
+      "statusChangedAt": "2026-11-01T02:20:00.000Z",
+      "completedAt": null,
+      "restartedAt": null,
+      "rule": null,
+      "order": 2,
+      "updatedAt": "2026-11-01T02:20:00.000Z"
+    },
+    {
+      "id": "t4",
+      "groupId": "g-work",
+      "title": "沉淀中的事（拖我进活跃区）",
+      "note": "",
+      "status": "inactive",
+      "createdAt": "2026-10-28T02:00:00.000Z",
+      "activatedAt": "2026-10-28T02:00:00.000Z",
+      "statusChangedAt": "2026-10-31T02:00:00.000Z",
+      "completedAt": null,
+      "restartedAt": null,
+      "rule": null,
+      "order": 0,
+      "updatedAt": "2026-10-31T02:00:00.000Z"
+    },
+    {
+      "id": "t5",
+      "groupId": "g-work",
+      "title": "已完成的事",
+      "note": "",
+      "status": "done",
+      "createdAt": "2026-10-30T02:00:00.000Z",
+      "activatedAt": "2026-10-30T02:00:00.000Z",
+      "statusChangedAt": "2026-10-31T05:00:00.000Z",
+      "completedAt": "2026-10-31T05:00:00.000Z",
+      "restartedAt": null,
+      "rule": null,
+      "order": 0,
+      "updatedAt": "2026-10-31T05:00:00.000Z"
+    }
+  ],
+  "settings": {
+    "lastGroupId": "g-work",
+    "defaultRule": { "autoInactiveDays": null, "countFrom": "created", "maxActive": null }
+  }
+}

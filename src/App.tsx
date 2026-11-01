@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
-import type { Task, TaskStatus } from './core/types';
+import type { Group, Task, TaskStatus } from './core/types';
 import { STATUS_LABEL } from './core/types';
-import { useStore, compareOrder } from './state/store';
+import { useStore, compareOrder, isActiveFull, sortedGroups } from './state/store';
 import { Sidebar } from './ui/Sidebar';
 import { TaskComposer } from './ui/TaskComposer';
 import { TaskItem } from './ui/TaskItem';
 import { GroupSettingsPanel } from './ui/GroupSettingsPanel';
 import { TaskSettingsPanel } from './ui/TaskSettingsPanel';
+import { ContextMenu } from './ui/ContextMenu';
+import type { MenuItem } from './ui/ContextMenu';
+import { useToast } from './ui/Toast';
 import { describeRule } from './ui/format';
 import { IconSearch, IconSliders } from './ui/icons';
 
@@ -25,14 +28,27 @@ const BLOCKS: { status: TaskStatus; title: string; hint: string }[] = [
   { status: 'done', title: '已完成', hint: '已归档' },
 ];
 
+type MenuState =
+  | { kind: 'task'; task: Task; x: number; y: number }
+  | { kind: 'group'; group: Group; x: number; y: number }
+  | null;
+
 export default function App() {
   const { data, dispatch, error } = useStore();
+  const toast = useToast();
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTaskId, setSettingsTaskId] = useState<string | null>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<MenuState>(null);
   const [collapsed, setCollapsed] = useState<Partial<Record<TaskStatus, boolean>>>({});
   const [askClearDone, setAskClearDone] = useState(false);
+
+  // 事项拖拽
+  const [dragTaskId, setDragTaskId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; edge: 'before' | 'after' } | null>(null);
 
   const groups = data.groups;
   const group = groups.find((g) => g.id === data.settings.lastGroupId) ?? groups[0] ?? null;
@@ -63,12 +79,19 @@ export default function App() {
     dispatch({ type: 'selectGroup', id });
     setQuery('');
     setFilter('all');
+    setEditingTaskId(null);
   };
 
   if (!group) {
     return (
       <div className="app">
-        <Sidebar activeGroupId={null} onSelect={selectGroup} />
+        <Sidebar
+          activeGroupId={null}
+          onSelect={selectGroup}
+          onRequestMenu={() => undefined}
+          renamingGroupId={null}
+          onRenameEnd={() => undefined}
+        />
         <main className="main">
           <div className="empty empty--page">
             <div className="empty__mark">🐳</div>
@@ -85,13 +108,112 @@ export default function App() {
   const doneCount = byStatus.done.length;
   const totalCount = groupTasks.length;
   const limit = group.rule.maxActive;
-  const editingTask = editingTaskId
-    ? data.tasks.find((t) => t.id === editingTaskId) ?? null
-    : null;
+  const settingsTask = settingsTaskId ? data.tasks.find((t) => t.id === settingsTaskId) ?? null : null;
+
+  const tryActivate = (task: Task) => {
+    if (task.status === 'active') return;
+    if (isActiveFull(data, task.groupId, task.id)) {
+      toast(`活跃已满（${limit} 个），先处理或停用一个再放进来`, 'warn');
+      return;
+    }
+    dispatch({ type: 'setTaskStatus', id: task.id, status: 'active' });
+  };
+
+  // ---------- 拖拽 ----------
+  const handleDropTask = (targetId: string) => {
+    const movingId = dragTaskId;
+    setDragTaskId(null);
+    const target = data.tasks.find((t) => t.id === targetId);
+    setDropTarget(null);
+    if (!movingId || movingId === targetId || !target) return;
+
+    if (target.status === 'active') {
+      const moving = data.tasks.find((t) => t.id === movingId);
+      if (moving && moving.status !== 'active' && isActiveFull(data, target.groupId, movingId)) {
+        toast(`活跃已满（${limit} 个），没法拖进活跃区`, 'warn');
+        return;
+      }
+    }
+
+    const peers = data.tasks
+      .filter((t) => t.groupId === target.groupId && t.status === target.status && t.id !== movingId)
+      .sort(compareOrder);
+    const index = peers.findIndex((t) => t.id === targetId);
+    const toIndex = dropTarget?.id === targetId && dropTarget.edge === 'after' ? index + 1 : index;
+    dispatch({ type: 'reorderTask', id: movingId, toIndex: Math.max(0, toIndex), targetStatus: target.status });
+  };
+
+  // ---------- 右键菜单 ----------
+  const taskMenuItems = (task: Task): MenuItem[] => {
+    const items: MenuItem[] = [
+      { label: '置顶', onSelect: () => dispatch({ type: 'pinTask', id: task.id }) },
+      { label: '重命名', onSelect: () => setEditingTaskId(task.id) },
+      { divider: true },
+    ];
+    if (task.status !== 'active') {
+      items.push({ label: '设为活跃', onSelect: () => tryActivate(task) });
+    }
+    if (task.status !== 'inactive') {
+      items.push({
+        label: '设为不活跃',
+        onSelect: () => dispatch({ type: 'setTaskStatus', id: task.id, status: 'inactive' }),
+      });
+    }
+    items.push({
+      label: task.status === 'done' ? '撤销完成' : '标记完成',
+      onSelect: () => dispatch({ type: 'toggleDone', id: task.id }),
+    });
+    items.push({ divider: true });
+    items.push({ label: '事项设置…', onSelect: () => setSettingsTaskId(task.id) });
+    items.push({
+      label: '删除事项',
+      danger: true,
+      onSelect: () => dispatch({ type: 'deleteTask', id: task.id }),
+    });
+    return items;
+  };
+
+  const groupMenuItems = (target: Group): MenuItem[] => {
+    const isFirstGroup = sortedGroups(groups)[0]?.id === target.id;
+    return [
+      {
+        label: '置顶',
+        hint: isFirstGroup ? '已在最前' : undefined,
+        disabled: isFirstGroup,
+        onSelect: () => dispatch({ type: 'pinGroup', id: target.id }),
+      },
+      { label: '重命名', onSelect: () => setRenamingGroupId(target.id) },
+      { divider: true },
+      {
+        label: '分组设置…',
+        onSelect: () => {
+          selectGroup(target.id);
+          setSettingsOpen(true);
+        },
+      },
+      { divider: true },
+      {
+        label: '删除分组',
+        danger: true,
+        onSelect: () => {
+          const count = data.tasks.filter((t) => t.groupId === target.id).length;
+          if (window.confirm(`删除分组「${target.name}」及其 ${count} 个事项？此操作不可撤销。`)) {
+            dispatch({ type: 'deleteGroup', id: target.id });
+          }
+        },
+      },
+    ];
+  };
 
   return (
     <div className="app">
-      <Sidebar activeGroupId={group.id} onSelect={selectGroup} />
+      <Sidebar
+        activeGroupId={group.id}
+        onSelect={selectGroup}
+        onRequestMenu={(target, x, y) => setMenu({ kind: 'group', group: target, x, y })}
+        renamingGroupId={renamingGroupId}
+        onRenameEnd={() => setRenamingGroupId(null)}
+      />
 
       <main className="main">
         <header className="topbar">
@@ -232,7 +354,22 @@ export default function App() {
                           group={group}
                           isFirst={i === 0}
                           isLast={i === tasks.length - 1}
-                          onOpenSettings={(id) => setEditingTaskId(id)}
+                          editing={editingTaskId === t.id}
+                          onEditStart={() => setEditingTaskId(t.id)}
+                          onEditEnd={() => setEditingTaskId(null)}
+                          onOpenSettings={(id) => setSettingsTaskId(id)}
+                          onRequestMenu={(task, x, y) => setMenu({ kind: 'task', task, x, y })}
+                          dnd={{
+                            draggingId: dragTaskId,
+                            dropEdge: dropTarget?.id === t.id ? dropTarget.edge : null,
+                            onStart: (id) => setDragTaskId(id),
+                            onOver: (id, edge) => setDropTarget({ id, edge }),
+                            onDrop: handleDropTask,
+                            onEnd: () => {
+                              setDragTaskId(null);
+                              setDropTarget(null);
+                            },
+                          }}
                         />
                       ))}
                     </ul>
@@ -240,7 +377,7 @@ export default function App() {
 
                 {block.status === 'inactive' && !empty && !isCollapsed && (
                   <p className="block__foot">
-                    不活跃事项不会自动消失，点左侧「不活跃」标签就能捞回活跃区并重新计时。
+                    不活跃事项不会自动消失，点左侧「不活跃」标签就能捞回活跃区并重新计时；拖拽可以把事项搬进其它区块。
                   </p>
                 )}
               </section>
@@ -261,11 +398,20 @@ export default function App() {
         <GroupSettingsPanel group={group} onClose={() => setSettingsOpen(false)} />
       )}
 
-      {editingTask && (
+      {settingsTask && (
         <TaskSettingsPanel
-          task={editingTask}
+          task={settingsTask}
           group={group}
-          onClose={() => setEditingTaskId(null)}
+          onClose={() => setSettingsTaskId(null)}
+        />
+      )}
+
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={menu.kind === 'task' ? taskMenuItems(menu.task) : groupMenuItems(menu.group)}
+          onClose={() => setMenu(null)}
         />
       )}
     </div>

@@ -1,8 +1,8 @@
 {
   "name": "whaletodo",
   "productName": "鲸鱼待办",
-  "version": "0.2.2",
-  "description": "鲸鱼待办 — 分组式待办管理，活跃事项到期自动沉淀",
+  "version": "0.3.0",
+  "description": "鲸鱼待办 — 分组式待办管理，活跃事项到期自动沉淀；支持拖拽排序与右键菜单",
   "author": "wafernm-crypto",
   "license": "MIT",
   "private": true,

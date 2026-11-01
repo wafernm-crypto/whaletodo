@@ -150,6 +150,129 @@ try {
     await sleep(waitMs);
   }
 
+  // 模拟右键，用于验收上下文菜单
+  const rightClickSelectors = [];
+  argv.forEach((value, index) => {
+    if (value === '--right-click' && argv[index + 1] != null) {
+      rightClickSelectors.push(argv[index + 1]);
+    }
+  });
+
+  for (const selector of rightClickSelectors) {
+    const result = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return 'not-found';
+        const rect = el.getBoundingClientRect();
+        el.dispatchEvent(new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: rect.left + Math.min(48, rect.width / 2),
+          clientY: rect.top + Math.min(18, rect.height / 2),
+        }));
+        return 'right-clicked';
+      })()`,
+      returnByValue: true,
+    });
+    console.log(`[right-click] ${selector} -> ${result.result?.value}`);
+    await sleep(waitMs);
+  }
+
+  // 模拟 HTML5 拖拽：--drag "源选择器|目标选择器|before|after"
+  // 分三步派发（dragstart → dragover → drop），每步之间留出时间让 React 更新状态。
+  const dragSpecs = [];
+  argv.forEach((value, index) => {
+    if (value === '--drag' && argv[index + 1] != null) dragSpecs.push(argv[index + 1]);
+  });
+
+  for (const spec of dragSpecs) {
+    const [fromSel, toSel, where = 'after'] = spec.split('|');
+    const src = JSON.stringify(fromSel);
+    const dst = JSON.stringify(toSel);
+
+    const step1 = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const from = document.querySelector(${src});
+        const to = document.querySelector(${dst});
+        if (!from || !to) return 'not-found';
+        window.__dnd = { from, to, dt: new DataTransfer() };
+        from.dispatchEvent(new DragEvent('dragstart', {
+          bubbles: true, cancelable: true, dataTransfer: window.__dnd.dt,
+        }));
+        return 'started';
+      })()`,
+      returnByValue: true,
+    });
+    await sleep(150);
+
+    const step2 = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const { to, dt } = window.__dnd;
+        const rect = to.getBoundingClientRect();
+        const y = ${JSON.stringify(where)} === 'before' ? rect.top + 2 : rect.bottom - 2;
+        to.dispatchEvent(new DragEvent('dragover', {
+          bubbles: true, cancelable: true, dataTransfer: dt,
+          clientX: rect.left + 20, clientY: y,
+        }));
+        return 'over';
+      })()`,
+      returnByValue: true,
+    });
+    await sleep(150);
+
+    const step3 = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const { from, to, dt } = window.__dnd;
+        const rect = to.getBoundingClientRect();
+        const y = ${JSON.stringify(where)} === 'before' ? rect.top + 2 : rect.bottom - 2;
+        to.dispatchEvent(new DragEvent('drop', {
+          bubbles: true, cancelable: true, dataTransfer: dt,
+          clientX: rect.left + 20, clientY: y,
+        }));
+        from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+        delete window.__dnd;
+        return 'dropped';
+      })()`,
+      returnByValue: true,
+    });
+
+    console.log(
+      `[drag] ${spec} -> ${step1.result?.value}/${step2.result?.value}/${step3.result?.value}`,
+    );
+    await sleep(waitMs);
+  }
+
+  // 附加：--eval "表达式" 可多次，用来读取页面真实状态
+  const evalExprs = [];
+  argv.forEach((value, index) => {
+    if (value === '--eval' && argv[index + 1] != null) evalExprs.push(argv[index + 1]);
+  });
+  for (const expression of evalExprs) {
+    const result = await send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    console.log(`[eval] ${JSON.stringify(result.result?.value)}`);
+  }
+
+  // --reload：截图前重新加载页面，让截图反映已落盘的数据
+  // （headless 下拖拽后合成器帧有时不刷新，reload 是最稳的对照方式）
+  if (argv.includes('--reload')) {
+    await send('Page.reload', { ignoreCache: false });
+    await sleep(settleMs);
+  }
+
+  // 等两帧再截图，避免 headless 捕获到合成器旧帧（拖拽/动画后尤其明显）
+  await send('Runtime.evaluate', {
+    expression:
+      'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  await sleep(250);
+
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, Buffer.from(shot.data, 'base64'));

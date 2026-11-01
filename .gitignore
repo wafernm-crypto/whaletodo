@@ -13,8 +13,8 @@ release/
 build/chrome-cdp/
 build/chrome-profile/
 build/*.log
-build/app-*.png
-build/ui-*.png
+build/*.png
+!build/icon.png
 *.log
 
 # 系统与编辑器

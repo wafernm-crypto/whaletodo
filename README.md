@@ -6,7 +6,7 @@
 
 ![界面预览](docs/screenshots/ui-preview.png)
 
-**English**: WhaleTodo is a group-based todo desktop app. Each task has three states — active, inactive (sunk) and done. Groups can auto-sink stale active tasks after N days, cap how many active tasks they allow, and every task can also carry its own rule. All data stays in a local JSON file.
+**English**: WhaleTodo is a group-based todo desktop app. Each task has three states — active, inactive (sunk) and done. Groups can auto-sink stale active tasks after N days, cap how many active tasks they allow, and every task can also carry its own rule. Tasks and groups can be reordered by dragging, and both have context menus. All data stays in a local JSON file.
 
 ## 下载 / 在线试用
 
@@ -32,11 +32,12 @@
 - **分组**：新建、重命名、换颜色、删除；侧栏显示每组活跃数
 - **事项**：标题 + 备注，回车即添加；双击标题或点铅笔行内编辑
 - **三种状态**：点事项左侧的状态标签就能在「活跃 / 不活跃」之间手动切换；勾选框负责完成
+- **拖拽排序**：分组和事项都能拖；事项拖到别的区块还会顺带改状态（拖进活跃区仍受上限约束）
+- **右键菜单**：事项可置顶 / 重命名 / 切状态 / 打开设置 / 删除；分组可置顶 / 重命名 / 分组设置 / 删除
 - **自动沉淀**：每组可设「活跃超过 N 天自动转不活跃」，计时起点可选「从创建算起」或「从最近一次激活算起」，也能整组关闭
 - **活跃上限**：每组最多允许 N 个活跃事项；满了之后新事项自动进不活跃区，手动激活会被拦下并提示
 - **事项级条件**：单个事项可以覆盖分组的规则，单独设天数和计时起点，或直接关掉自动沉淀
 - **手动激活会重新计时**：把沉下去的事捞回来，不会下一分钟又被规则压回去
-- **排序**：区块内上移 / 下移
 - **搜索 + 状态筛选**
 - **可靠性**：原子写入 + 备份；关窗瞬间同步落盘；关软件期间到期的规则下次启动自动补算
 - **深浅色**跟随系统
@@ -67,12 +68,14 @@ npm run dev          # Electron + Vite 热更新
 npm run preview      # 只起静态预览服务（http://127.0.0.1:4178），浏览器里调试界面
 npm run build:web    # 类型检查 + 构建前端到 dist/
 npm start            # 用 dist/ 启动 Electron
+node scripts/test-reorder.mjs   # 拖拽排序的回归测试（不需要浏览器）
 ```
 
 ### 技术栈
 
 - **Electron 33** 负责窗口与本地文件读写（`contextIsolation` + 沙箱 preload，只暴露读写能力）
 - **React 18 + TypeScript + Vite** 负责界面，没有 UI 框架、没有状态库，样式是手写 CSS
+- **拖拽**用原生 HTML5 拖放，不引入任何 DnD 库
 - **领域层与平台无关**：`src/core` 是纯 TS（模型、规则引擎、存储接口），可以直接搬去移动端
 
 ### 目录结构
@@ -87,24 +90,36 @@ src/
     model.ts       工厂、默认值、脏数据归一化
     rules.ts       自动沉淀规则引擎（纯函数，传 now 即可测）
     storage.ts     存储接口 + 桌面 / 浏览器两种实现
-  state/store.tsx  reducer、规则补算、防抖落盘
-  ui/              界面组件
-  App.tsx          活跃 / 不活跃 / 已完成 三分区编排
-scripts/           开发、打包、截图验收脚本
+  state/store.tsx  reducer、重排/置顶、规则补算、防抖落盘
+  ui/              界面组件（含 ContextMenu、TaskItem 的拖拽逻辑）
+  App.tsx          活跃 / 不活跃 / 已完成 三分区编排 + 拖拽与菜单状态
+scripts/           开发、打包、截图验收、回归测试脚本
 build/             图标资源与生成脚本
 ```
 
 ### 界面验收工具
 
-`scripts/ui-shot.mjs` 用 Chrome DevTools Protocol 打开页面、注入测试数据、模拟点击并截图，不需要 Electron：
+`scripts/ui-shot.mjs` 用 Chrome DevTools Protocol 打开页面、注入测试数据、模拟点击/右键/拖拽并截图，不需要 Electron：
 
 ```bash
 node scripts/serve.mjs 4178          # 另开终端
+
+# 截图
 node scripts/ui-shot.mjs --url http://127.0.0.1:4178/ --seed scripts/seed.json \
   --out build/ui.png --scale 2
+
+# 右键菜单
 node scripts/ui-shot.mjs --url http://127.0.0.1:4178/ --seed scripts/seed.json \
-  --out build/panel.png --click '.task:nth-child(2) .task__actions .icon-btn:nth-child(4)'
+  --out build/menu.png --right-click '.block--active .task:nth-child(1)'
+
+# 拖拽（source|target|before/after），--eval 可以读取页面真实状态
+node scripts/ui-shot.mjs --url http://127.0.0.1:4178/ --seed scripts/seed-dnd.json \
+  --out build/drag.png \
+  --drag '.block--active .task:nth-child(3)|.block--active .task:nth-child(1)|before' \
+  --eval "JSON.stringify(Array.from(document.querySelectorAll('.task__title')).map(e=>e.textContent))"
 ```
+
+> 提示：headless 下拖拽后合成器帧偶尔不刷新，截图可能滞后；用 `--reload` 或 `--eval` 读 DOM 更可靠。
 
 勾选框里的「勾」是纯 CSS 画的（`translate(-50%, -77%) rotate(-45deg)`），改动尺寸后可以用 `scripts/measure-check.py` 量回像素级偏移。
 
@@ -119,8 +134,8 @@ npm run dist    # 产出 Setup.exe / 免安装 exe / zip 到 release/
 CI：[`.github/workflows/release.yml`](.github/workflows/release.yml) 会在推送 `v*` 标签时自动构建并把产物挂到 Release：
 
 ```bash
-git tag v0.2.2
-git push origin v0.2.2
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 产物统一用 ASCII 文件名（`WhaleTodo-<版本>-Setup.exe` 等），因为 GitHub Release 上传时会丢掉文件名里的中文；安装后的应用名仍然是「鲸鱼待办」。
@@ -136,11 +151,10 @@ git push origin v0.2.2
 - **没有代码签名**：Windows SmartScreen 会提示未知发布者，属正常现象
 - **只构建了 Windows**：Electron 本身跨平台，但还没做 macOS / Linux 的构建配置与测试
 - **NSIS 安装包依赖 `%TEMP%`**：如果从受限环境（比如某些受限启动器）直接启动 `Setup.exe`，会报 `Error writing temporary file`；从资源管理器双击，或直接用 ZIP 版即可
-- 事项暂不支持拖拽排序，只能用上移 / 下移按钮
 
 ## 路线图
 
-1. 桌面端打磨：拖拽排序、快捷键、导入导出、开机自启、自动更新
+1. 桌面端打磨：快捷键、导入导出、开机自启、自动更新、事项归档
 2. 移动端：复用 `src/core`，用 Capacitor 打包，只替换 `storage.ts`
 3. 数据同步：字段已预留 `id` / `updatedAt` / `statusChangedAt`，按「最后写入者胜」合并；需要时把硬删除改成软删除（`deletedAt`）
 
@@ -153,7 +167,7 @@ npm install
 npm run dev
 ```
 
-提交前跑一遍 `npm run build:web`（包含 `tsc --noEmit`）。界面改动建议附截图，最好用上面的 `ui-shot.mjs` 出图，方便对比。
+提交前跑一遍 `npm run build:web`（包含 `tsc --noEmit`）和 `node scripts/test-reorder.mjs`。界面改动建议附截图，最好用上面的 `ui-shot.mjs` 出图，方便对比。
 
 ## 许可证
 

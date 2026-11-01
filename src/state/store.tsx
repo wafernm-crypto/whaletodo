@@ -33,6 +33,10 @@ export type Action =
   | { type: 'setTaskRule'; id: string; rule: AutoInactiveRule | null }
   | { type: 'toggleDone'; id: string }
   | { type: 'moveTask'; id: string; dir: -1 | 1 }
+  | { type: 'reorderTask'; id: string; toIndex: number; targetStatus?: TaskStatus }
+  | { type: 'pinTask'; id: string }
+  | { type: 'reorderGroups'; fromId: string; toIndex: number }
+  | { type: 'pinGroup'; id: string }
   | { type: 'deleteTask'; id: string }
   | { type: 'clearDone'; groupId: string }
   | { type: 'ruleTick'; now: number }
@@ -85,6 +89,88 @@ export function isActiveFull(state: AppData, groupId: string, excludeTaskId?: st
     if (t.groupId === groupId && t.status === 'active' && t.id !== excludeTaskId) count += 1;
   }
   return count >= limit;
+}
+
+/** 按 order 排好序的分组列表 */
+export function sortedGroups(groups: Group[]): Group[] {
+  return [...groups].sort(
+    (a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  );
+}
+
+/**
+ * 把事项挪到目标区块的第 toIndex 位。
+ * 同区块内就是拖动排序；指定了 targetStatus 时顺带改状态（拖进活跃区仍然守上限）。
+ */
+export function reorderTasks(
+  state: AppData,
+  taskId: string,
+  toIndex: number,
+  targetStatus: TaskStatus | undefined,
+  stamp: string,
+): AppData {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) return state;
+  const nextStatus = targetStatus ?? task.status;
+
+  if (nextStatus === 'active' && task.status !== 'active' && isActiveFull(state, task.groupId, task.id)) {
+    return state;
+  }
+
+  const peers = state.tasks
+    .filter((t) => t.groupId === task.groupId && t.status === nextStatus && t.id !== taskId)
+    .sort(compareOrder);
+  const clamped = Math.max(0, Math.min(peers.length, toIndex));
+  const orderedIds = [
+    ...peers.slice(0, clamped).map((t) => t.id),
+    task.id,
+    ...peers.slice(clamped).map((t) => t.id),
+  ];
+  const orderMap = new Map(orderedIds.map((id, i) => [id, i]));
+
+  const tasks = state.tasks.map((t) => {
+    if (t.id === taskId) {
+      const changed = nextStatus !== t.status;
+      const next: Task = {
+        ...t,
+        status: nextStatus,
+        order: orderMap.get(t.id) ?? t.order,
+        updatedAt: stamp,
+      };
+      if (changed) {
+        next.statusChangedAt = stamp;
+        if (nextStatus === 'active') {
+          next.activatedAt = stamp;
+          next.restartedAt = stamp;
+          next.completedAt = null;
+        } else if (nextStatus === 'done') {
+          next.completedAt = stamp;
+        } else {
+          next.completedAt = null;
+        }
+      }
+      return next;
+    }
+    const order = orderMap.get(t.id);
+    return order == null ? t : { ...t, order };
+  });
+
+  return { ...state, tasks };
+}
+
+export function reorderGroups(state: AppData, fromId: string, toIndex: number): AppData {
+  const sorted = sortedGroups(state.groups);
+  const from = sorted.findIndex((g) => g.id === fromId);
+  if (from < 0) return state;
+  const [moved] = sorted.splice(from, 1);
+  const to = Math.max(0, Math.min(sorted.length, toIndex));
+  sorted.splice(to, 0, moved);
+  const orderById = new Map(sorted.map((g, i) => [g.id, i]));
+  const groups = state.groups.map((g) => {
+    const order = orderById.get(g.id);
+    return order == null || order === g.order ? g : { ...g, order };
+  });
+  return { ...state, groups };
 }
 
 export function reduce(state: AppData, action: Action): AppData {
@@ -214,6 +300,18 @@ export function reduce(state: AppData, action: Action): AppData {
 
     case 'moveTask':
       return { ...state, tasks: moveTask(state.tasks, action.id, action.dir, stamp) };
+
+    case 'reorderTask':
+      return reorderTasks(state, action.id, action.toIndex, action.targetStatus, stamp);
+
+    case 'pinTask':
+      return reorderTasks(state, action.id, 0, undefined, stamp);
+
+    case 'reorderGroups':
+      return reorderGroups(state, action.fromId, action.toIndex);
+
+    case 'pinGroup':
+      return reorderGroups(state, action.id, 0);
 
     case 'deleteTask':
       return { ...state, tasks: state.tasks.filter((t) => t.id !== action.id) };

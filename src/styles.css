@@ -178,6 +178,7 @@ textarea {
 }
 
 .group-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -590,6 +591,7 @@ textarea {
 }
 
 .task {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 11px;
@@ -1401,6 +1403,131 @@ textarea.input {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* ---------- 拖拽排序 ---------- */
+.task.is-dragging,
+.group-item.is-dragging {
+  opacity: 0.4;
+}
+
+.task.is-drop-before::before,
+.task.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  height: 2px;
+  background: var(--brand);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.task.is-drop-before::before {
+  top: -4px;
+}
+
+.task.is-drop-after::after {
+  bottom: -4px;
+}
+
+.group-item.is-drop-before::before,
+.group-item.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  background: var(--brand);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.group-item.is-drop-before::before {
+  top: -1px;
+}
+
+.group-item.is-drop-after::after {
+  bottom: -1px;
+}
+
+.group-item--editing {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 10px;
+}
+
+.group-item__rename {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- 右键菜单 ---------- */
+.context-menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 178px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.35);
+  animation: menu-in 110ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.context-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  border-radius: 6px;
+  text-align: left;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.context-menu__item:hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+
+.context-menu__item:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.context-menu__item.is-danger {
+  color: var(--danger);
+}
+
+.context-menu__item.is-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.context-menu__hint {
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+.context-menu__divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line-soft);
 }
 
 @media (max-width: 880px) {
