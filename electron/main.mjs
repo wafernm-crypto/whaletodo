@@ -7,6 +7,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isDev = !app.isPackaged;
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
+// Windows 任务栏固定 / 分组依赖稳定的 AppUserModelId。
+// 不设置的话，从 Portable 自解压版运行窗口固定时可能记住临时目录里的 exe，
+// 临时目录被清理后就会提示「找不到 exe」。
+if (process.platform === 'win32') {
+  app.setAppUserModelId('io.github.wafern.whaletodo');
+}
+
 /** 数据落在固定目录，开发版与安装版共用，方便以后备份 / 迁移 / 同步 */
 const dataDir = path.join(app.getPath('appData'), 'WhaleTodo');
 const dataFile = path.join(dataDir, 'data.json');

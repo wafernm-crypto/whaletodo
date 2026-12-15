@@ -10,7 +10,10 @@
 
 ## 下载 / 在线试用
 
-- **下载安装包**：见 [Releases](https://github.com/wafernm-crypto/whaletodo/releases) 页，推荐 `WhaleTodo-*-win-x64.zip`（解压即用，不需安装）
+- **下载安装包**：见 [Releases](https://github.com/wafernm-crypto/whaletodo/releases) 页：
+  - 推荐 `WhaleTodo-*-Setup.exe`：安装到固定目录并创建快捷方式，适合固定到任务栏
+  - 或 `WhaleTodo-*-win-x64.zip`：解压到**固定目录**（升级时覆盖同一目录即可），双击其中的 `鲸鱼待办.exe`
+  - `WhaleTodo-*-Portable.exe` 是 NSIS 自解压版，每次启动会把自己解压到 `%TEMP%` 再运行；**不要从它的运行窗口固定到任务栏**，临时目录清理后会提示找不到 exe
 - **网页版试用**：<https://wafernm-crypto.github.io/whaletodo/>（数据只存在浏览器 localStorage 里）
 
 系统要求：Windows 10 / 11（x64）。macOS 与 Linux 暂未构建。
@@ -151,6 +154,7 @@ git push origin v0.3.0
 - **没有代码签名**：Windows SmartScreen 会提示未知发布者，属正常现象
 - **只构建了 Windows**：Electron 本身跨平台，但还没做 macOS / Linux 的构建配置与测试
 - **NSIS 安装包依赖 `%TEMP%`**：如果从受限环境（比如某些受限启动器）直接启动 `Setup.exe`，会报 `Error writing temporary file`；从资源管理器双击，或直接用 ZIP 版即可
+- **任务栏固定**：请固定安装版，或固定解压到固定目录的 `鲸鱼待办.exe`；不要固定 Portable 自解压版（运行中的 exe 在 `%TEMP%`，临时目录清理后会提示找不到 exe）。旧的失效固定项先右键「从任务栏取消固定」，再重新固定新路径
 
 ## 路线图
 
